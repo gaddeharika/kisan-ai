@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KISAN AI - Smart Farming & ESP32 IoT</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f1f8e9; margin: 0; padding: 20px; color: #1b4332; }
+    .container { max-width: 850px; margin: auto; }
+    header { background: #2d6a4f; color: white; padding: 18px 24px; border-radius: 12px; margin-bottom: 20px; }
+    .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 20px; }
+    h2 { margin-top: 0; color: #2d6a4f; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    .metric { background: #e8f5e9; padding: 14px; border-radius: 8px; text-align: center; }
+    .metric strong { display: block; font-size: 22px; margin-top: 6px; }
+    button { background: #2d6a4f; color: white; border: none; padding: 10px 18px; border-radius: 8px; cursor: pointer; font-size: 15px; }
+    button:hover { background: #1b4332; }
+    .result-box { background: #d8f3dc; padding: 14px; border-radius: 8px; margin-top: 14px; }
+    .error { color: #b00020; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🌱 KISAN AI</h1>
+      <p>Crop Leaf Disease Detection & Live ESP32 IoT Monitoring</p>
+    </header>
+
+    <div class="card">
+      <h2>📡 Live ESP32 Sensor Monitor</h2>
+      <div class="grid">
+        <div class="metric">Soil Moisture<strong id="moisture">{{ sensor.soil_moisture }}%</strong></div>
+        <div class="metric">Temperature<strong id="temp">{{ sensor.temperature }} °C</strong></div>
+        <div class="metric">Humidity<strong id="humidity">{{ sensor.humidity }}%</strong></div>
+      </div>
+      <p style="font-size:13px; color:#555; margin-top:10px;">
+        Device: <span id="dev">{{ sensor.device_id }}</span> | Last Updated: <span id="updated">{{ sensor.updated_at }}</span>
+      </p>
+      <div id="crop-alert" style="margin-top:12px; padding:10px 14px; border-radius:8px; background:#e8f5e9; font-size:14px;">
+        <strong>Crop Status:</strong> <span id="alert-text">Monitoring live telemetry...</span>
+      </div>
+      <div style="margin-top:12px; display:flex; gap:10px; flex-wrap:wrap;">
+        <button type="button" id="speak-btn">🔊 Speak Status</button>
+        <button type="button" id="listen-btn">🎙️ Ask Question</button>
+</div>
+      <div id="voice-qa-box" style="margin-top:12px; padding:12px 14px; border-radius:8px; background:#f1f8e9; border:1px solid #c8e6c9; font-size:14px; display:none;">
+        <p style="margin:0 0 6px 0;"><strong>You asked:</strong> <span id="user-question">--</span></p>
+        <p style="margin:0;"><strong>Answer:</strong> <span id="voice-answer">--</span></p>
+      </div>
+
+
+
+    </div>
+
+    <div class="card">
+      <h2>🍃 Leaf Disease Detection</h2>
+      <form method="POST" enctype="multipart/form-data">
+        <input type="file" name="leaf_image" accept=".png,.jpg,.jpeg" required>
+        <button type="submit">Analyze Leaf</button>
+      </form>
+      {% if error %}<p class="error">{{ error }}</p>{% endif %}
+      {% if result %}
+      <div class="result-box">
+        <p><strong>Prediction:</strong> {{ result.label }} ({{ result.confidence }}%)</p>
+        <p><strong>Guidance:</strong> {{ result.guidance }}</p>
+        {% if result.measures %}
+        <div style="margin-top:8px;">
+          <strong>Measures to Clear / Manage:</strong>
+          <ul style="margin:6px 0 0 18px; padding:0;">
+            {% for step in result.measures %}
+            <li style="margin-bottom:4px;">{{ step }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+        <p style="font-size:12px; color:#444;">Mode: {{ result.mode }}</p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <script>
+    setInterval(async () => {
+      try {
+        const res = await fetch('/api/esp32/data');
+        const data = await res.json();
+        document.getElementById('moisture').innerText = data.soil_moisture + '%';
+        document.getElementById('temp').innerText = data.temperature + ' °C';
+        document.getElementById('humidity').innerText = data.humidity + '%';
+        document.getElementById('dev').innerText = data.device_id;
+        document.getElementById('updated').innerText = data.updated_at;
+        const alertEl = document.getElementById('crop-alert');
+        const alertText = document.getElementById('alert-text');
+        const m = parseFloat(data.soil_moisture);
+        const t = parseFloat(data.temperature);
+
+        if (alertEl && alertText) {
+          if (!isNaN(m) && m < 45) {
+            alertEl.style.background = '#fff3cd';
+            alertText.innerText = 'Low Soil Moisture — consider irrigation.';
+          } else if (!isNaN(t) && t > 32) {
+            alertEl.style.background = '#fdecea';
+            alertText.innerText = 'High Temperature — monitor crop for heat stress.';
+          } else {
+            alertEl.style.background = '#e8f5e9';
+            alertText.innerText = 'Normal — soil moisture and temperature within target range.';
+          }
+        }
+      } catch (e) {}
+    }, 5000);
+
+    function speakText(text, lang = 'en-IN') {
+      if (!('speechSynthesis' in window)) {
+        alert('Speech synthesis is not supported in this browser.');
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = lang;
+      utter.rate = 0.98;
+      window.speechSynthesis.speak(utter);
+    }
+
+    function getLeafDetailsText() {
+      const resultBox = document.querySelector('.result-box');
+      if (!resultBox) return '';
+      const paras = Array.from(resultBox.querySelectorAll('p')).map(p => p.innerText.trim()).filter(Boolean);
+      const measures = Array.from(resultBox.querySelectorAll('li')).map(li => li.innerText.trim()).filter(Boolean);
+      let text = paras.join('. ');
+      if (measures.length) {
+        text += '. Measures: ' + measures.join('; ');
+      }
+      return text;
+    }
+
+    function getCurrentSummary() {
+      const m = document.getElementById('moisture')?.innerText || '--';
+      const t = document.getElementById('temp')?.innerText || '--';
+      const h = document.getElementById('humidity')?.innerText || '--';
+      const alertMsg = document.getElementById('alert-text')?.innerText || '';
+      const leafPart = getLeafDetailsText();
+      return `Soil moisture ${m}, temperature ${t}, humidity ${h}. ${alertMsg}${leafPart ? ' ' + leafPart : ''}`;
+    }
+
+    function getLeafPredictionOnly() {
+      const resultBox = document.querySelector('.result-box');
+      if (!resultBox) return '';
+      const paras = Array.from(resultBox.querySelectorAll('p')).map(p => p.innerText.trim()).filter(Boolean);
+      return paras.filter(line => !line.toLowerCase().startsWith('guidance:')).join('. ');
+    }
+
+    function getLeafMeasuresOnly() {
+      const resultBox = document.querySelector('.result-box');
+      if (!resultBox) return '';
+      const measures = Array.from(resultBox.querySelectorAll('li')).map(li => li.innerText.trim()).filter(Boolean);
+      const guidancePara = Array.from(resultBox.querySelectorAll('p')).find(p => p.innerText.toLowerCase().startsWith('guidance:'));
+      if (measures.length) {
+        return 'Recommended measures: ' + measures.join('; ') + '.';
+      }
+      return guidancePara ? guidancePara.innerText.trim() : '';
+    }
+
+    function answerFarmingQuestion(qRaw) {
+      const q = (qRaw || '').toLowerCase().trim();
+      const m = document.getElementById('moisture')?.innerText.trim() || '--';
+      const t = document.getElementById('temp')?.innerText.trim() || '--';
+      const h = document.getElementById('humidity')?.innerText.trim() || '--';
+      const alertMsg = document.getElementById('alert-text')?.innerText.trim() || '';
+
+      if (!q) {
+        return 'Please ask a question about soil moisture, temperature, humidity, leaf disease, measures, fertilizer, or pests.';
+      }
+
+      if (q.includes('moisture') || q.includes('water') || q.includes('irrigat') || q.includes('dry')) {
+        return `Soil moisture is ${m}. ${alertMsg}`.trim();
+      }
+
+      if (q.includes('temp') || q.includes('temperature') || q.includes('heat') || q.includes('hot') || q.includes('cool')) {
+        return `Current temperature is ${t}. ${alertMsg}`.trim();
+      }
+
+      if (q.includes('humid')) {
+        return `Current humidity is ${h}.`;
+      }
+
+      if (q.includes('measure') || q.includes('cure') || q.includes('treat') || q.includes('control') || q.includes('remedy') || q.includes('prevent') || q.includes('fix')) {
+        const measuresText = getLeafMeasuresOnly();
+        return measuresText || 'No leaf measures available yet. Please upload a leaf image first.';
+      }
+
+      if (q.includes('disease') || q.includes('leaf') || q.includes('blight') || q.includes('mildew') || q.includes('spot') || q.includes('predict') || q.includes('infect')) {
+        const predText = getLeafPredictionOnly();
+        return predText || 'No leaf disease has been detected yet. Please upload a leaf image to check.';
+      }
+
+      if (q.includes('fertilizer') || q.includes('fertiliser') || q.includes('nutrient') || q.includes('npk') || q.includes('manure') || q.includes('compost')) {
+        return 'Use balanced fertilizer based on a soil test and current crop growth stage. Avoid excess nitrogen so foliage does not become overly soft or prone to disease.';
+      }
+
+      if (q.includes('pest') || q.includes('insect') || q.includes('bug') || q.includes('worm') || q.includes('aphid')) {
+        return 'Inspect leaves regularly—especially underneath—remove heavily affected leaves, and apply targeted crop-safe pest control if infestation crosses threshold levels.';
+      }
+
+      if (q.includes('status') || q.includes('sensor') || q.includes('reading') || q.includes('summary')) {
+        return `Sensor status: moisture ${m}, temperature ${t}, humidity ${h}. ${alertMsg}`.trim();
+      }
+
+      return `You asked about "${qRaw}". Try asking a specific question like soil moisture, temperature, leaf disease, measures, fertilizer, or pests.`;
+    }
+
+    document.getElementById('speak-btn')?.addEventListener('click', () => {
+      speakText(getCurrentSummary());
+    });
+
+    document.getElementById('listen-btn')?.addEventListener('click', () => {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        alert('Voice recognition works best in Chrome/Edge.');
+        return;
+      }
+      const rec = new SpeechRec();
+      rec.lang = 'en-IN';
+      rec.interimResults = false;
+      rec.onresult = (event) => {
+        const spoken = (event.results[0][0].transcript || '').toLowerCase();
+        if (spoken.includes('disease') || spoken.includes('leaf') || spoken.includes('prediction')) {
+          const resultBox = document.querySelector('.result-box');
+          if (resultBox) {
+            speakText(Array.from(resultBox.querySelectorAll('p')).slice(0, 2).map(p => p.innerText).join('. '));
+          } else {
+            speakText('No leaf prediction available yet. Please upload a leaf image first.');
+          }
+        } else {
+          speakText(getCurrentSummary());
+        }
+      };
+      rec.start();
+    });
+
+
+    function answerFarmingQuestion(qRaw) {
+      const q = (qRaw || '').toLowerCase().trim();
+      const m = document.getElementById('moisture')?.innerText || '--';
+      const t = document.getElementById('temp')?.innerText || '--';
+      const h = document.getElementById('humidity')?.innerText || '--';
+      const alertMsg = document.getElementById('alert-text')?.innerText || '';
+      const resultBox = document.querySelector('.result-box');
+      const predText = resultBox
+        ? Array.from(resultBox.querySelectorAll('p')).slice(0, 2).map(p => p.innerText).join('. ')
+        : 'No leaf disease prediction available yet.';
+
+      if (q.includes('moisture') || q.includes('water') || q.includes('irrigation')) {
+        return `Current soil moisture is ${m}. ${alertMsg}`;
+      }
+      if (q.includes('temp') || q.includes('temperature') || q.includes('heat')) {
+        return `Current temperature is ${t} and humidity is ${h}. ${alertMsg}`;
+      }
+      if (q.includes('humidity')) {
+        return `Current humidity is ${h}.`;
+      }
+      if (q.includes('status') || q.includes('sensor') || q.includes('reading')) {
+        return `Soil moisture is ${m}, temperature is ${t}, humidity is ${h}. Status: ${alertMsg}`;
+      }
+      if (q.includes('disease') || q.includes('leaf') || q.includes('blight') || q.includes('prediction')) {
+        return predText;
+      }
+      if (q.includes('early blight')) {
+        return 'Early blight causes dark concentric spots on older leaves. Remove infected lower leaves, avoid overhead watering, and use recommended fungicide if needed.';
+      }
+      return `I heard "${qRaw}". Current sensor reading: moisture ${m}, temperature ${t}, humidity ${h}. ${predText}`;
+    }
+
+    const listenBtn = document.getElementById('listen-btn');
+    if (listenBtn) {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      listenBtn.onclick = () => {
+        if (!SpeechRec) {
+          alert('Voice recognition works best in Chrome or Edge.');
+          return;
+        }
+        const rec = new SpeechRec();
+        rec.lang = 'en-IN';
+        rec.interimResults = false;
+        rec.onresult = (event) => {
+          const spoken = event.results[0][0].transcript || '';
+          const reply = answerFarmingQuestion(spoken);
+          const qaBox = document.getElementById('voice-qa-box');
+          const qEl = document.getElementById('user-question');
+          const aEl = document.getElementById('voice-answer');
+          if (qaBox && qEl && aEl) {
+            qaBox.style.display = 'block';
+            qEl.innerText = spoken;
+            aEl.innerText = reply;
+          }
+          speakText(reply);
+        };
+        rec.start();
+      };
+    }
+
+
+    function getLang() {
+      return document.getElementById('voice-lang')?.value || 'te-IN';
+    }
+
+    const origSpeakText = speakText;
+    speakText = function(text, lang = null) {
+      const targetLang = lang || getLang();
+      if (!('speechSynthesis' in window)) {
+        alert('Speech synthesis is not supported in this browser.');
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = targetLang;
+      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      const matched = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(targetLang.toLowerCase().slice(0, 2)));
+      if (matched) utter.voice = matched;
+      utter.rate = 0.96;
+      window.speechSynthesis.speak(utter);
+    };
+
+    const origGetSummary = getCurrentSummary;
+    getCurrentSummary = function() {
+      const m = document.getElementById('moisture')?.innerText || '--';
+      const t = document.getElementById('temp')?.innerText || '--';
+      const h = document.getElementById('humidity')?.innerText || '--';
+      const alertMsg = document.getElementById('alert-text')?.innerText || '';
+      const resultBox = document.querySelector('.result-box');
+      let predPart = '';
+      if (resultBox) {
+        const lines = Array.from(resultBox.querySelectorAll('p')).slice(0, 2).map(p => p.innerText);
+        if (lines.length) predPart = ' ' + lines.join('. ');
+      }
+      if (getLang() === 'te-IN') {
+        const predTe = resultBox
+          ? ' ఆకు అంచనా: ' + Array.from(resultBox.querySelectorAll('p')).slice(0, 2).map(p => p.innerText).join(', ')
+          : '';
+        return `ప్రస్తుత మట్టి తేమ ${m}, ఉష్ణోగ్రత ${t}, తేమ శాతం ${h}. పరిస్థితి: ${alertMsg}.${predTe}`;
+      }
+      return origGetSummary();
+    };
+
+    const origAnswerFn = answerFarmingQuestion;
+    answerFarmingQuestion = function(qRaw) {
+      if (getLang() !== 'te-IN') {
+        return origAnswerFn(qRaw);
+      }
+      const q = (qRaw || '').toLowerCase().trim();
+      const m = document.getElementById('moisture')?.innerText || '--';
+      const t = document.getElementById('temp')?.innerText || '--';
+      const h = document.getElementById('humidity')?.innerText || '--';
+      const alertMsg = document.getElementById('alert-text')?.innerText || '';
+      const resultBox = document.querySelector('.result-box');
+      const predText = resultBox
+        ? Array.from(resultBox.querySelectorAll('p')).slice(0, 2).map(p => p.innerText).join(', ')
+        : 'ఇంకా ఆకు వ్యాధి అంచనా లేదు. దయచేసి ఆకు ఫోటో అప్‌లోడ్ చేయండి.';
+
+      if (q.includes('moisture') || q.includes('water') || q.includes('irrigation') || q.includes('తేమ') || q.includes('నీరు')) {
+        return `ప్రస్తుత మట్టి తేమ ${m}. ${alertMsg}`;
+      }
+      if (q.includes('temp') || q.includes('temperature') || q.includes('heat') || q.includes('ఉష్ణోగ్రత') || q.includes('వేడి')) {
+        return `ప్రస్తుత ఉష్ణోగ్రత ${t} మరియు గాలి తేమ ${h}. ${alertMsg}`;
+      }
+      if (q.includes('humidity') || q.includes('గాలి')) {
+        return `ప్రస్తుత గాలి తేమ ${h}.`;
+      }
+      if (q.includes('status') || q.includes('sensor') || q.includes('reading') || q.includes('సెన్సార్') || q.includes('స్థితి')) {
+        return `మట్టి తేమ ${m}, ఉష్ణోగ్రత ${t}, తేమ శాతం ${h}. స్థితి: ${alertMsg}`;
+      }
+      if (q.includes('disease') || q.includes('leaf') || q.includes('blight') || q.includes('prediction') || q.includes('ఆకు') || q.includes('వ్యాధి')) {
+        return predText;
+      }
+      if (q.includes('early blight') || q.includes('బ్లైట్')) {
+        return 'ఎర్లీ బ్లైట్ వల్ల కింది ఆకులపై ముదురు మచ్చలు వస్తాయి. సోకిన ఆకులను తొలగించి, పైన నీరు చల్లకుండా జాగ్రత్త పడి, అవసరమైతే శిలీంద్రనాశిని వాడాలి.';
+      }
+      return `మీరు "${qRaw}" అని అడిగారు. ప్రస్తుత సెన్సార్ వివరాలు: మట్టి తేమ ${m}, ఉష్ణోగ్రత ${t}, తేమ శాతం ${h}. ${predText}`;
+    };
+
+    const listenBtnTe = document.getElementById('listen-btn');
+    if (listenBtnTe) {
+      const SpeechRecTe = window.SpeechRecognition || window.webkitSpeechRecognition;
+      listenBtnTe.onclick = () => {
+        if (!SpeechRecTe) {
+          alert('Voice recognition works best in Chrome or Edge.');
+          return;
+        }
+        const rec = new SpeechRecTe();
+        rec.lang = getLang();
+        rec.interimResults = false;
+        rec.onresult = (event) => {
+          const spoken = event.results[0][0].transcript || '';
+          const reply = answerFarmingQuestion(spoken);
+          const qaBox = document.getElementById('voice-qa-box');
+          const qEl = document.getElementById('user-question');
+          const aEl = document.getElementById('voice-answer');
+          if (qaBox && qEl && aEl) {
+            qaBox.style.display = 'block';
+            qEl.innerText = spoken;
+            aEl.innerText = reply;
+          }
+          speakText(reply);
+        };
+        rec.start();
+      };
+    }
+
+
+    function speakWithFallback(teText, enFallbackText) {
+      const lang = getLang();
+      if (!('speechSynthesis' in window)) {
+        alert('Speech synthesis is not supported in this browser.');
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      const teVoice = voices.find(v => v.lang && v.lang.toLowerCase().includes('te'));
+
+      if (lang === 'te-IN' && teVoice) {
+        const utter = new SpeechSynthesisUtterance(teText);
+        utter.lang = teVoice.lang;
+        utter.voice = teVoice;
+        utter.rate = 0.96;
+        window.speechSynthesis.speak(utter);
+      } else {
+        const utter = new SpeechSynthesisUtterance(enFallbackText);
+        utter.lang = 'en-IN';
+        const enVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en'));
+        if (enVoice) utter.voice = enVoice;
+        utter.rate = 0.98;
+        window.speechSynthesis.speak(utter);
+      }
+    }
+
+    document.getElementById('speak-btn').onclick = () => {
+      const m = document.getElementById('moisture')?.innerText || '--';
+      const t = document.getElementById('temp')?.innerText || '--';
+      const h = document.getElementById('humidity')?.innerText || '--';
+      const alertMsg = document.getElementById('alert-text')?.innerText || '';
+      const teSummary = `ప్రస్తుత మట్టి తేమ ${m}, ఉష్ణోగ్రత ${t}, తేమ శాతం ${h}. పరిస్థితి: ${alertMsg}.`;
+      const enSummary = `Soil moisture ${m}, temperature ${t}, humidity ${h}. ${alertMsg}`;
+      speakWithFallback(teSummary, enSummary);
+    };
+
+    const listenBtnFix = document.getElementById('listen-btn');
+    if (listenBtnFix) {
+      const SpeechRecFix = window.SpeechRecognition || window.webkitSpeechRecognition;
+      listenBtnFix.onclick = () => {
+        if (!SpeechRecFix) {
+          alert('Voice recognition works best in Chrome or Edge.');
+          return;
+        }
+        const rec = new SpeechRecFix();
+        rec.lang = getLang();
+        rec.interimResults = false;
+        rec.onresult = (event) => {
+          const spoken = event.results[0][0].transcript || '';
+          const teReply = answerFarmingQuestion(spoken);
+          const prevLangSelect = document.getElementById('voice-lang');
+          const savedVal = prevLangSelect ? prevLangSelect.value : 'te-IN';
+          if (prevLangSelect) prevLangSelect.value = 'en-IN';
+          const enReply = answerFarmingQuestion(spoken);
+          if (prevLangSelect) prevLangSelect.value = savedVal;
+
+          const qaBox = document.getElementById('voice-qa-box');
+          const qEl = document.getElementById('user-question');
+          const aEl = document.getElementById('voice-answer');
+          if (qaBox && qEl && aEl) {
+            qaBox.style.display = 'block';
+            qEl.innerText = spoken;
+            aEl.innerText = savedVal === 'te-IN' ? teReply : enReply;
+          }
+          speakWithFallback(teReply, enReply);
+        };
+        rec.start();
+      };
+    }
+
+
+    function speakText(text) {
+      if (!('speechSynthesis' in window)) {
+        alert('Speech synthesis is not supported in this browser.');
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'en-IN';
+      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      const enVoice =
+        voices.find(v => v.lang && v.lang.toLowerCase() === 'en-in') ||
+        voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en'));
+      if (enVoice) utter.voice = enVoice;
+      utter.rate = 0.98;
+      window.speechSynthesis.speak(utter);
+    }
+
+    const listenBtnEn = document.getElementById('listen-btn');
+    if (listenBtnEn) {
+      const SpeechRecEn = window.SpeechRecognition || window.webkitSpeechRecognition;
+      listenBtnEn.onclick = () => {
+        if (!SpeechRecEn) {
+          alert('Voice recognition works best in Chrome or Edge.');
+          return;
+        }
+        const rec = new SpeechRecEn();
+        rec.lang = 'en-IN';
+        rec.interimResults = false;
+        rec.onresult = (event) => {
+          const spoken = event.results[0][0].transcript || '';
+          const reply = answerFarmingQuestion(spoken);
+          const qaBox = document.getElementById('voice-qa-box');
+          const qEl = document.getElementById('user-question');
+          const aEl = document.getElementById('voice-answer');
+          if (qaBox && qEl && aEl) {
+            qaBox.style.display = 'block';
+            qEl.innerText = spoken;
+            aEl.innerText = reply;
+          }
+          speakText(reply);
+        };
+        rec.start();
+      };
+    }
+
+  </script>
+</body>
+</html>
